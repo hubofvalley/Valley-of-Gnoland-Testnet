@@ -73,3 +73,4 @@ For a package submission, use the public Onyx review-stage page: <https://gpas.o
 - Use one OS user/service name/port prefix per instance.
 - Never share mnemonics or node secrets.
 - Candidate registration is not active-validator admission.
+- Onyx's v1.8.0-rc.1 upgrade rejects non-canonical transaction encodings. The console checks the actual `gnokey version` output before `maketx`, accepting only the reviewed `v1.7.1`, `v1.8.0`, `v1.7.1-rc.1`, and `v1.8.0-rc.1` releases. Older, unknown, or unreviewed versions are blocked; read-only queries remain available. See the [official Onyx upgrade ledger](https://github.com/gnolang/gno/blob/chain/mainnet/misc/deployments/onyx.gno.land/UPGRADES.md). This check is not binary provenance verification or a node upgrade.

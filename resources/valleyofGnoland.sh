@@ -302,6 +302,20 @@ sed -i '/^export GNOLAND_CHAIN_ID=/d;/^export GNOLAND_TESTNET_HOME=/d;/^export G
 source "$HOME/.bash_profile" 2>/dev/null
 
 function gnokey_cmd() {
+    if [[ "${1:-}" == maketx ]]; then
+        local version
+        if ! version=$(gnokey version 2>/dev/null); then
+            echo "Onyx transaction blocked: unable to verify gnokey version." >&2
+            return 1
+        fi
+        case "$version" in
+            'gnokey version: v1.7.1-rc.1'|'gnokey version: v1.8.0-rc.1'|'gnokey version: v1.7.1'|'gnokey version: v1.8.0') ;;
+            *)
+                echo "Onyx transaction blocked: use a reviewed gnokey v1.7.1 or v1.8.0 release (including the official Onyx rc.1 tags)." >&2
+                return 1
+                ;;
+        esac
+    fi
     gnokey -home "$GNOKEY_HOME" -remote "$GNOLAND_PUBLIC_REMOTE" "$@"
 }
 

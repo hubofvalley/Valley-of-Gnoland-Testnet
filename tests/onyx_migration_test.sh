@@ -65,7 +65,7 @@ gnokey() {
     mock_calls=$((mock_calls + 1))
     mock_command=$5
 }
-for mock_version in 'gnokey version: v1.5.0' 'gnokey version: v1.7.0-rc.1' 'gnokey version: v1.8.0-dev' 'gnokey version: v1.8.0-rc.2' 'gnokey version: v99.0.0' '' gnokey version: v1.8.0\nextra'; do
+for mock_version in 'gnokey version: v1.5.0' 'gnokey version: v1.7.0-rc.1' 'gnokey version: v1.8.0-dev' 'gnokey version: v1.8.0-rc.2' 'gnokey version: v99.0.0' '' $'gnokey version: v1.8.0\nextra'; do
     if gnokey_cmd maketx call >/dev/null 2>&1; then
         fail "unreviewed version allowed: $mock_version"
     fi

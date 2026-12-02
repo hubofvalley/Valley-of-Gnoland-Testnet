@@ -47,4 +47,43 @@ if grep -En 'MIGRATE-TO-PEARL|rpc\.pearl\.testnets\.gno\.land|chain/pearl/(gnola
     fail "active Pearl runtime endpoint or old migration token remains"
 fi
 
+# Source only the wrapper; never run launcher setup or access a real keyring.
+# shellcheck disable=SC1090
+source <(sed -n '/^function gnokey_cmd() {$/,/^}$/p' "$MAIN")
+GNOKEY_HOME=/unused-test-keyring
+GNOLAND_PUBLIC_REMOTE=https://unused.invalid
+mock_version=''
+mock_version_status=0
+mock_calls=0
+mock_command=''
+gnokey() {
+    if [[ "$1" == version ]]; then
+        printf '%s\n' "$mock_version"
+        return "$mock_version_status"
+    fi
+    [[ "$1" == -home && "$2" == "$GNOKEY_HOME" && "$3" == -remote && "$4" == "$GNOLAND_PUBLIC_REMOTE" ]] || return 99
+    mock_calls=$((mock_calls + 1))
+    mock_command=$5
+}
+for mock_version in 'gnokey version: v1.5.0' 'gnokey version: v1.7.0-rc.1' 'gnokey version: v1.8.0-dev' 'gnokey version: v1.8.0-rc.2' 'gnokey version: v99.0.0' '' gnokey version: v1.8.0\nextra'; do
+    if gnokey_cmd maketx call >/dev/null 2>&1; then
+        fail "unreviewed version allowed: $mock_version"
+    fi
+done
+mock_version='gnokey version: v1.8.0-rc.1'
+mock_version_status=1
+if gnokey_cmd maketx call >/dev/null 2>&1; then
+    fail 'failed version probe allowed'
+fi
+[ "$mock_calls" -eq 0 ] || fail 'blocked requests reached the transaction command'
+mock_version_status=0
+for mock_version in 'gnokey version: v1.7.1-rc.1' 'gnokey version: v1.8.0-rc.1' 'gnokey version: v1.7.1' 'gnokey version: v1.8.0'; do
+    gnokey_cmd maketx call || fail "reviewed version blocked: $mock_version"
+    [ "$mock_command" = maketx ] || fail 'unexpected transaction command'
+done
+[ "$mock_calls" -eq 4 ] || fail 'reviewed transactions not forwarded exactly once'
+mock_version_status=1
+gnokey_cmd query vm/qrender || fail 'read-only query blocked'
+[ "$mock_calls" -eq 5 ] && [ "$mock_command" = query ] || fail 'read-only query not forwarded'
+
 echo "ONYX_MIGRATION_TEST_OK"

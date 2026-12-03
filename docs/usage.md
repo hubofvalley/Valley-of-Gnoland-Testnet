@@ -51,6 +51,27 @@ Reusing/recovering a Pearl operator key is optional **operator-address continuit
 | `2d` | Queries a path or shows Onyx candidate/active-validator realms. |
 | `3a`–`3d` | Restart, stop, delete Onyx node data, or back up Onyx node secrets. These actions use `GNOLAND_TESTNET_SERVICE_NAME` and `GNOLAND_TESTNET_HOME`. |
 
+## Read-only spendable balance check
+
+Onyx's [`v1.8.1-rc.1` rolling release](https://github.com/gnolang/gno/releases/tag/v1.8.1-rc.1) adds the `bank/spendable/<address>` query. The older `bank/balances/<address>` query reports total holdings, not the amount available after vesting restrictions. This is a server-side capability; it was not available in `v1.8.0-rc.1`.
+
+Using a separately verified, release-compatible `gnokey` client, replace `<address>` with the public Onyx account address:
+
+```bash
+gnokey -remote https://rpc.onyx.testnets.gno.land query 'bank/spendable/<address>'
+```
+
+Inspect the JSON in the returned `data` field and the query height:
+
+- `coins`: total balance across denominations.
+- `locked`: coins restricted by the vesting schedule (the schedule may lock more than the current balance).
+- `spendable`: balance available after vesting, clamped to zero per denomination.
+- `block_time`: Unix time in seconds, encoded as a JSON string, used to evaluate the vesting schedule.
+
+An unsupported endpoint, query error, or stale response is not evidence of zero spendable funds. Check the responding node's version and network; do not fall back to treating the total balance as spendable. The result does not guarantee transaction success or cover all transfer restrictions and fees. No signing or broadcast is required.
+
+See the [Onyx upgrade ledger](https://github.com/gnolang/gno/blob/chain/mainnet/misc/deployments/onyx.gno.land/UPGRADES.md) and [versioned bank query implementation](https://github.com/gnolang/gno/blob/v1.8.1-rc.1/tm2/pkg/sdk/bank/handler.go). This diagnostic is independent of Valley's older runtime pin; it is not an instruction to run the legacy installer or updater.
+
 ## Package approval status
 
 For a package submission, use the public Onyx review-stage page: <https://gpas.onyx.testnets.gno.land/>. It intentionally omits security-sensitive details.

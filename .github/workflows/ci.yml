@@ -65,6 +65,9 @@ jobs:
       - name: Run reviewed runtime payload contract test
         run: bash tests/runtime_payload_contract_test.sh
 
+      - name: Run offline Onyx ledger comparison test
+        run: bash tests/ledger_drift_test.sh
+
       - name: Check patch whitespace
         run: git show --check --format= HEAD
 

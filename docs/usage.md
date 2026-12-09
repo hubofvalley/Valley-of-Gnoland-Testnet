@@ -65,6 +65,22 @@ For a package submission, use the public Onyx review-stage page: <https://gpas.o
 6. Use `2c` to register a Onyx valoper candidate.
 7. Wait for the separate GovDAO proposal/admission step through `r/sys/validators/v0`.
 
+## Registration fees and retry safety
+
+Option `2c` currently offers a higher gas limit after certain out-of-gas errors, while keeping the gas fee at `1000000ugnot` (1 GNOT). Raising gas wanted without raising the fee lowers the effective fee rate. The suggested gas limit is not a fee quote.
+
+With a reviewed, Onyx-compatible `gnokey` client, inspect the current minimum gas price without signing or broadcasting:
+
+```bash
+gnokey query auth/gasprice -remote https://rpc.onyx.testnets.gno.land
+```
+
+Compare the fee divided by gas wanted with the returned price divided by gas units. For example, the console's fixed fee at 50 million gas is 20ugnot per 1000 gas; at 100 million gas it is only 10ugnot per 1000 gas. These are arithmetic examples, not current network prices. A node can impose a higher local minimum.
+
+A failed pre-broadcast simulation does not charge an on-chain fee. A transaction included in a block can still fail after passing simulation, and its full gas fee is paid. Before accepting a retry, confirm that the error was from simulation, not an included transaction; if the outcome is unclear, stop and reconcile the transaction result and candidate state before submitting again. A missing hash or a timeout alone does not establish that nothing was submitted.
+
+The console does not recalculate the fee on retry. If the fixed fee is unsuitable, cancel instead of repeatedly retrying. See the [Onyx release's gas fee and simulation guide](https://github.com/gnolang/gno/blob/v1.8.1-rc.1/docs/resources/gas-fees.md) for the explicit `-simulate only` workflow. Simulation is not a guarantee of later execution, and the example requires a compatible client; this guide does not update the repository's existing binary pin.
+
 ## Safety
 
 - Never copy Pearl db/wal or a Pearl snapshot into Onyx.

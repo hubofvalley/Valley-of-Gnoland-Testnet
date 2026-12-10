@@ -55,7 +55,7 @@ Reusing/recovering a Pearl operator key is optional **operator-address continuit
 
 For a package submission, use the public Onyx review-stage page: <https://gpas.onyx.testnets.gno.land/>. It intentionally omits security-sensitive details.
 
-If the status page is unavailable or a submission appears stuck, query the package's on-chain metadata directly. Use a release-compatible `gnokey` client (Onyx `v1.8.0-rc.1` at the time of writing); this does not require installing or upgrading a local node through Valley. Replace the example with your exact submitted package path:
+If the status page is unavailable or a submission appears stuck, query the package's on-chain metadata directly. Use a release-compatible `gnokey` client (Onyx `v1.8.1-rc.1` as of December 10, 2026); this does not require installing or upgrading a local node through Valley. Replace the example with your exact submitted package path:
 
 ```bash
 gnokey query vm/qpkgmeta_json \
@@ -75,7 +75,9 @@ Inspect the JSON in the returned `data` field:
 
 The optional `reason` describes on-chain activation conditions, not the approver's private verification logs or service health. An inert dependency can leave its dependents pending. Do not resubmit solely because a package is inert; if the state persists, report the package paths, submission heights or transaction hashes, and observed metadata to the approver/operator. Never include credentials or key material.
 
-This is a read-only diagnostic, not a deployment or approval action. It cannot establish whether an approval service is running, funded, or will enable a particular submission. See the [Onyx release ledger](https://github.com/gnolang/gno/blob/chain/mainnet/misc/deployments/onyx.gno.land/UPGRADES.md), [versioned package metadata implementation](https://github.com/gnolang/gno/blob/v1.8.0-rc.1/gno.land/pkg/sdk/vm/keeper_inert.go#L548-L621), and [approver behavior](https://github.com/gnolang/gno/blob/v1.8.0-rc.1/contribs/gpao/README.md#stranded-packages).
+A successful `addpkg` transaction is not proof that the package is callable: the inert submission policy can store it pending approval. `vm/qfile` and `vm/qeval` only read live packages, so a missing-package response does not distinguish a parked package from an absent one. Public RPC query inconsistencies were also [reported on December 7](https://github.com/gnolang/gno/issues/6595); the cause and impact on `vm/qpkgmeta_json` have not been established. If metadata or live queries disagree with a known committed transaction, treat the outcome as unresolved rather than retrying. Record the exact path, RPC endpoint, UTC observation time, transaction hash/height and query errors; compare with another trusted RPC reporting `onyx-1` if available, or recheck later. Do not resubmit until the outcome is reconciled.
+
+This is a read-only diagnostic, not a deployment or approval action. It cannot establish whether an approval service is running, funded, or will enable a particular submission. See the [Onyx release ledger](https://github.com/gnolang/gno/blob/chain/mainnet/misc/deployments/onyx.gno.land/UPGRADES.md), [versioned package metadata implementation](https://github.com/gnolang/gno/blob/v1.8.1-rc.1/gno.land/pkg/sdk/vm/keeper_inert.go#L548-L621), and [approver behavior](https://github.com/gnolang/gno/blob/v1.8.1-rc.1/contribs/gpao/README.md#stranded-packages).
 
 ## Recommended validator flow
 

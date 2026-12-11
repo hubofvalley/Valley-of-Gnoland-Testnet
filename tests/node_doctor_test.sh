@@ -57,8 +57,8 @@ record() { printf '%s|%s|%s\n' "$1" "$2" "$3"; }
 # Use environment values rather than curl arguments for the fixtures.
 curl() {
     case "$*" in
-        *local.invalid/status) printf '%s\n' "$LOCAL_FIXTURE";;
-        *public.invalid/status) printf '%s\n' "$PUBLIC_FIXTURE";;
+        *local.invalid/status) printf '%s\n' "$LOCAL_FIXTURE"; return "$LOCAL_RC";;
+        *public.invalid/status) printf '%s\n' "$PUBLIC_FIXTURE"; return "$PUBLIC_RC";;
         *) return 1;;
     esac
 }
@@ -67,8 +67,8 @@ date() {
 }
 MOCKS
         sed -n '/^check_block_freshness() {/,/^}/p' "$DOCTOR"
-        sed -n '/^local_status=/,/^if command -v timedatectl/{ /^if command -v timedatectl/d; p; }' "$DOCTOR"
-    } | LOCAL_FIXTURE="$1" PUBLIC_FIXTURE="$2" bash -s
+        sed -n '/^rpc_status_error() {/,/^if command -v timedatectl/{ /^if command -v timedatectl/d; p; }' "$DOCTOR"
+    } | LOCAL_FIXTURE="$1" PUBLIC_FIXTURE="$2" LOCAL_RC="${3:-0}" PUBLIC_RC="${4:-0}" bash -s
 }
 
 fresh='{"result":{"node_info":{"network":"onyx-1"},"sync_info":{"latest_block_time":"2026-11-26T06:00:00Z"}}}'
@@ -81,5 +81,21 @@ grep -Fq 'PASS|public_block_age|latest block timestamp is 0 seconds old' <<<"$ob
 observed=$(run_status_checks "$wrong" "$missing")
 if grep -Fq '|local_block_age|' <<<"$observed"; then fail "wrong-chain local timestamp was evaluated"; fi
 grep -Fq 'WARN|public_block_age|latest block age could not be verified' <<<"$observed" || fail "missing public timestamp not detected"
+
+# A failed transfer must not be evaluated even if it emitted a valid-looking body.
+observed=$(run_status_checks "$fresh" "$fresh" 28 22)
+grep -Fq 'WARN|local_rpc|local RPC request timed out (curl exit 28)' <<<"$observed" || fail "local timeout not classified"
+grep -Fq 'WARN|public_rpc|official Onyx RPC HTTP error (curl exit 22)' <<<"$observed" || fail "public HTTP error not classified"
+if grep -Eq 'PASS\|(local|public)_rpc\||\|(local|public)_block_age\|' <<<"$observed"; then fail "failed transfer accepted as status evidence"; fi
+observed=$(run_status_checks '{"result":{"node_info":{"network":42}}}' "$wrong")
+grep -Fq 'WARN|local_rpc|local RPC status did not contain a verifiable chain ID' <<<"$observed" || fail "non-string network accepted"
+grep -Fq 'WARN|public_rpc|official Onyx RPC reported an unexpected network' <<<"$observed" || fail "wrong public network not classified"
+observed=$(run_status_checks "$fresh" 'invalid json' 7 0)
+grep -Fq 'WARN|local_rpc|local RPC request failed (curl exit 7)' <<<"$observed" || fail "other curl error not classified"
+grep -Fq 'WARN|public_rpc|official Onyx RPC status did not contain a verifiable chain ID' <<<"$observed" || fail "invalid JSON not classified"
+observed=$(run_status_checks "$fresh invalid" "$fresh invalid")
+grep -Fq 'WARN|local_rpc|local RPC status did not contain a verifiable chain ID' <<<"$observed" || fail "trailing malformed local response accepted"
+grep -Fq 'WARN|public_rpc|official Onyx RPC status did not contain a verifiable chain ID' <<<"$observed" || fail "trailing malformed public response accepted"
+if grep -Eq '\|(local|public)_block_age\|' <<<"$observed"; then fail "malformed response used for block age"; fi
 
 echo "NODE_DOCTOR_TEST_OK"

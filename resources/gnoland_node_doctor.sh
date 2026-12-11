@@ -161,22 +161,41 @@ else
     record FAIL service "systemd unit for ${GNOLAND_TESTNET_SERVICE_NAME}.service was not found"
 fi
 
-local_status=$(curl -m 5 -fsS "${GNOLAND_REMOTE%/}/status" 2>/dev/null || true)
-local_network=$(printf '%s' "$local_status" | jq -r '.result.node_info.network // empty' 2>/dev/null || true)
-if [ "$local_network" = "$EXPECTED_CHAIN_ID" ]; then
+# Preserve the request outcome; a partial body from a failed transfer is not evidence.
+rpc_status_error() {
+    case "$1" in
+        22) printf '%s' 'HTTP error (curl exit 22)' ;;
+        28) printf '%s' 'request timed out (curl exit 28)' ;;
+        *) printf 'request failed (curl exit %s)' "$1" ;;
+    esac
+}
+
+local_status_rc=0
+local_status=$(curl -m 5 -fsS "${GNOLAND_REMOTE%/}/status" 2>/dev/null) || local_status_rc=$?
+[ "$local_status_rc" -eq 0 ] || local_status=""
+local_network=$(printf '%s' "$local_status" | jq -r '.result.node_info.network | strings' 2>/dev/null) || local_network=""
+if [ "$local_status_rc" -ne 0 ]; then
+    record WARN local_rpc "local RPC $(rpc_status_error "$local_status_rc")"
+elif [ "$local_network" = "$EXPECTED_CHAIN_ID" ]; then
     record PASS local_rpc "local RPC reports $EXPECTED_CHAIN_ID"
 elif [ -n "$local_network" ]; then
     record FAIL local_rpc "local RPC reports $local_network, expected $EXPECTED_CHAIN_ID"
 else
-    record WARN local_rpc "local RPC is not reachable at $GNOLAND_REMOTE"
+    record WARN local_rpc "local RPC status did not contain a verifiable chain ID"
 fi
 
-public_status=$(curl -m 5 -fsS "$PUBLIC_RPC/status" 2>/dev/null || true)
-public_network=$(printf '%s' "$public_status" | jq -r '.result.node_info.network // empty' 2>/dev/null || true)
-if [ "$public_network" = "$EXPECTED_CHAIN_ID" ]; then
+public_status_rc=0
+public_status=$(curl -m 5 -fsS "$PUBLIC_RPC/status" 2>/dev/null) || public_status_rc=$?
+[ "$public_status_rc" -eq 0 ] || public_status=""
+public_network=$(printf '%s' "$public_status" | jq -r '.result.node_info.network | strings' 2>/dev/null) || public_network=""
+if [ "$public_status_rc" -ne 0 ]; then
+    record WARN public_rpc "official Onyx RPC $(rpc_status_error "$public_status_rc")"
+elif [ "$public_network" = "$EXPECTED_CHAIN_ID" ]; then
     record PASS public_rpc "official Onyx RPC reports $EXPECTED_CHAIN_ID"
+elif [ -n "$public_network" ]; then
+    record WARN public_rpc "official Onyx RPC reported an unexpected network"
 else
-    record WARN public_rpc "official Onyx RPC was unavailable or reported an unexpected network"
+    record WARN public_rpc "official Onyx RPC status did not contain a verifiable chain ID"
 fi
 
 # Reuse existing status responses; do not infer liveness from RPC reachability.

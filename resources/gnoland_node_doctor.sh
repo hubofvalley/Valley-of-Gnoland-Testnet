@@ -72,6 +72,30 @@ record() {
     esac
 }
 
+# Block metadata is not proof that consensus is progressing.
+# Five minutes is a local diagnostic advisory, not a protocol limit.
+check_block_freshness() {
+    local label=$1 timestamp=$2 now=$3 epoch age
+    if [[ ! "$timestamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$ ]] ||
+        [[ ! "$now" =~ ^[1-9][0-9]{0,9}$ ]]; then
+        record WARN "$label" "latest block age could not be verified"
+        return
+    fi
+    epoch=$(date -u -d "$timestamp" +%s 2>/dev/null) || epoch=""
+    if [[ ! "$epoch" =~ ^[1-9][0-9]{0,9}$ ]]; then
+        record WARN "$label" "latest block age could not be verified"
+        return
+    fi
+    age=$((now - epoch))
+    if [ "$age" -lt 0 ]; then
+        record WARN "$label" "latest block timestamp is ahead of the host clock; check clock synchronization"
+    elif [ "$age" -gt 300 ]; then
+        record WARN "$label" "latest block timestamp is $age seconds old (300-second advisory); investigate sync, clock or a chain halt"
+    else
+        record PASS "$label" "latest block timestamp is $age seconds old (300-second advisory only)"
+    fi
+}
+
 if [ -x "$GNOLAND_BIN" ] && [ -x "$GNOKEY_BIN" ]; then
     record PASS binaries "gnoland and gnokey are executable under $HOME/go/bin"
 else
@@ -137,22 +161,52 @@ else
     record FAIL service "systemd unit for ${GNOLAND_TESTNET_SERVICE_NAME}.service was not found"
 fi
 
-local_status=$(curl -m 5 -fsS "${GNOLAND_REMOTE%/}/status" 2>/dev/null || true)
-local_network=$(printf '%s' "$local_status" | jq -r '.result.node_info.network // empty' 2>/dev/null || true)
-if [ "$local_network" = "$EXPECTED_CHAIN_ID" ]; then
+# Preserve the request outcome; a partial body from a failed transfer is not evidence.
+rpc_status_error() {
+    case "$1" in
+        22) printf '%s' 'HTTP error (curl exit 22)' ;;
+        28) printf '%s' 'request timed out (curl exit 28)' ;;
+        *) printf 'request failed (curl exit %s)' "$1" ;;
+    esac
+}
+
+local_status_rc=0
+local_status=$(curl -m 5 -fsS "${GNOLAND_REMOTE%/}/status" 2>/dev/null) || local_status_rc=$?
+[ "$local_status_rc" -eq 0 ] || local_status=""
+local_network=$(printf '%s' "$local_status" | jq -r '.result.node_info.network | strings' 2>/dev/null) || local_network=""
+if [ "$local_status_rc" -ne 0 ]; then
+    record WARN local_rpc "local RPC $(rpc_status_error "$local_status_rc")"
+elif [ "$local_network" = "$EXPECTED_CHAIN_ID" ]; then
     record PASS local_rpc "local RPC reports $EXPECTED_CHAIN_ID"
 elif [ -n "$local_network" ]; then
     record FAIL local_rpc "local RPC reports $local_network, expected $EXPECTED_CHAIN_ID"
 else
-    record WARN local_rpc "local RPC is not reachable at $GNOLAND_REMOTE"
+    record WARN local_rpc "local RPC status did not contain a verifiable chain ID"
 fi
 
-public_status=$(curl -m 5 -fsS "$PUBLIC_RPC/status" 2>/dev/null || true)
-public_network=$(printf '%s' "$public_status" | jq -r '.result.node_info.network // empty' 2>/dev/null || true)
-if [ "$public_network" = "$EXPECTED_CHAIN_ID" ]; then
+public_status_rc=0
+public_status=$(curl -m 5 -fsS "$PUBLIC_RPC/status" 2>/dev/null) || public_status_rc=$?
+[ "$public_status_rc" -eq 0 ] || public_status=""
+public_network=$(printf '%s' "$public_status" | jq -r '.result.node_info.network | strings' 2>/dev/null) || public_network=""
+if [ "$public_status_rc" -ne 0 ]; then
+    record WARN public_rpc "official Onyx RPC $(rpc_status_error "$public_status_rc")"
+elif [ "$public_network" = "$EXPECTED_CHAIN_ID" ]; then
     record PASS public_rpc "official Onyx RPC reports $EXPECTED_CHAIN_ID"
+elif [ -n "$public_network" ]; then
+    record WARN public_rpc "official Onyx RPC reported an unexpected network"
 else
-    record WARN public_rpc "official Onyx RPC was unavailable or reported an unexpected network"
+    record WARN public_rpc "official Onyx RPC status did not contain a verifiable chain ID"
+fi
+
+# Reuse existing status responses; do not infer liveness from RPC reachability.
+now_epoch=$(date -u +%s 2>/dev/null || true)
+if [ "$local_network" = "$EXPECTED_CHAIN_ID" ]; then
+    local_block_time=$(printf '%s' "$local_status" | jq -r '.result.sync_info.latest_block_time | strings' 2>/dev/null || true)
+    check_block_freshness local_block_age "$local_block_time" "$now_epoch"
+fi
+if [ "$public_network" = "$EXPECTED_CHAIN_ID" ]; then
+    public_block_time=$(printf '%s' "$public_status" | jq -r '.result.sync_info.latest_block_time | strings' 2>/dev/null || true)
+    check_block_freshness public_block_age "$public_block_time" "$now_epoch"
 fi
 
 if command -v timedatectl >/dev/null 2>&1; then
